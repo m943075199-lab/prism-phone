@@ -1,0 +1,65 @@
+name: Build Prism APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Find project root
+        id: root
+        run: |
+          FOUND=$(find . -maxdepth 3 -name 'settings.gradle' | head -n 1)
+          if [ -z "$FOUND" ]; then
+            echo "Файл settings.gradle не найден. Убедитесь, что файлы из prism-android-app.zip загружены в репозиторий."
+            exit 1
+          fi
+          DIR=$(dirname "$FOUND")
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Generate Android signing key
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: |
+          keytool -genkeypair -v \
+            -keystore app/prism-release.keystore \
+            -alias prism \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass prism123456 \
+            -keypass prism123456 \
+            -dname "CN=Prism, OU=Mobile, O=Prism, L=World, ST=World, C=US"
+
+      - name: Build signed Release APK
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prepare Prism.apk
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: |
+          mkdir -p "${{ github.workspace }}/dist"
+          cp app/build/outputs/apk/release/app-release.apk "${{ github.workspace }}/dist/Prism.apk"
+
+      - name: Upload Prism.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: Prism-APK
+          path: dist/Prism.apk
+          retention-days: 90
